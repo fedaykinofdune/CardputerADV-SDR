@@ -7,9 +7,18 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "sdkconfig.h"
+
+#if CONFIG_ESP_SDR_CYD
+/* 320-pixel screen: finer bins, resampled peak-preserving to the columns. */
+#define SV_FFT_N 512
+#define SV_SEGMENTS 16
+#define SV_BINS 480
+#else
 #define SV_FFT_N 256
 #define SV_SEGMENTS 16
 #define SV_BINS 240
+#endif
 
 typedef struct { unsigned divider, msps; } sv_span_t;
 #define SV_SPANS 3

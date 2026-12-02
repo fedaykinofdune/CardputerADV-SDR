@@ -86,10 +86,20 @@ menu "ESP-SDR board"
                 T-Dongle S3 ST7735 display, driven by its single BOOT button,
                 with the APA102 LED as an activity light. Reserves the board's
                 display, LED and SD pins.
+
+        config ESP_SDR_CYD
+            bool "ESP32-2432S028R Cheap Yellow Display (2.8in, resistive touch)"
+            depends on IDF_TARGET_ESP32
+            help
+                Spectrum/waterfall, Wi-Fi channel survey and signal hunter
+                pages on the CYD's 320x240 ILI9341/ST7789 display, driven by
+                its XPT2046 resistive touchscreen, with the RGB LED as a
+                signal light and a sniffer tone on the speaker (GPIO26 DAC).
+                Reserves the display, touch, LED, speaker, SD and LDR pins.
     endchoice
 
     config ESP_SDR_LOCAL_UI
         bool
-        default y if ESP_SDR_CARDPUTER || ESP_SDR_TDONGLE
+        default y if ESP_SDR_CARDPUTER || ESP_SDR_TDONGLE || ESP_SDR_CYD
 
 endmenu

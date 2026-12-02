@@ -22,6 +22,13 @@ single button, with the RGB LED glowing by signal strength. See
 [docs/tdongle-s3.md](docs/tdongle-s3.md). The FFT and drawing code both boards
 share lives in `main/boards/common/`.
 
+**And on the ESP32-2432S028R "Cheap Yellow Display"** (`cyd-2432s028r`
+profile, `main/boards/cyd/`, classic ESP32): spectrum + waterfall, Wi-Fi
+survey and hunter pages on its 2.8" 320×240 screen, all by touch, with the
+RGB LED as a signal light and a sniffer tone on the speaker. The classic
+ESP32 only takes snapshot captures, so listen mode and the scanner stay
+S3-only. See [docs/cyd-2432s028r.md](docs/cyd-2432s028r.md).
+
 ## What it does
 
 - **Spectrum + waterfall** at 80, 40 or 16 MHz span, 100–6000 MHz tuning
@@ -60,7 +67,8 @@ python tools/build_firmware.py --profile cardputer-adv --version local --output 
 
 Keys, screen layout, listen mode details and hardware notes:
 [docs/cardputer-adv.md](docs/cardputer-adv.md). For the T-Dongle S3, build
-`--profile tdongle-s3` and see [docs/tdongle-s3.md](docs/tdongle-s3.md).
+`--profile tdongle-s3` and see [docs/tdongle-s3.md](docs/tdongle-s3.md); for
+the CYD, `--profile cyd-2432s028r` and [docs/cyd-2432s028r.md](docs/cyd-2432s028r.md).
 
 ## License
 

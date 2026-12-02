@@ -28,6 +28,9 @@
 #include "soc/dport_reg.h"
 #include "soc/dport_access.h"
 #include "heap_memory_layout.h"
+#if CONFIG_ESP_SDR_LOCAL_UI
+#include "sdr_local.h"
+#endif
 
 /* Reserve both SRAM banks, including their instruction aliases. Mode 2 only
  * exposes 32 KiB to MAC; mode 3 exposes the entire 64 KiB capture aperture. */
@@ -83,12 +86,10 @@ static void prepare_rx(void) {
 }
 
 /* Clock selectors: 0=16 MS/s, 1=80 MS/s, 2=40 MS/s. Hardware sampling,
- * not software decimation. Rates inferred from capture-duration slopes. */
-static bool acquire_iq(unsigned n, unsigned source, unsigned clock, unsigned *capture_us) {
-    if (n < 256 || n > MAX_SAMPLES || source > 3 || clock > 2) {
-        reply("ERR args\n");
-        return false;
-    }
+ * not software decimation. Rates inferred from capture-duration slopes.
+ * Returns NULL, or the error reply (the on-device UI keeps it off the wire). */
+static const char *acquire_raw(unsigned n, unsigned source, unsigned clock, unsigned *capture_us) {
+    if (n < 256 || n > MAX_SAMPLES || source > 3 || clock > 2) return "ERR args\n";
     REG_WRITE(DUMP_CTRL, 0);
     for (unsigned j = 0; j < CAPACITY; j++) samples[j] = SENTINEL;
     filter_apply();
@@ -110,18 +111,22 @@ static bool acquire_iq(unsigned n, unsigned source, unsigned clock, unsigned *ca
     DPORT_REG_WRITE(DPORT_IRAM_DRAM_AHB_SEL_REG, owner);
     REG_WRITE(DUMP_BYTES, byte_select);
     filter_restore();
-    if (!(result & BIT(18)) || (status & 0x7fff) != n) {
-        reply("ERR capture_timeout\n");
-        return false;
-    }
+    if (!(result & BIT(18)) || (status & 0x7fff) != n) return "ERR capture_timeout\n";
     for (unsigned j = 0; j < CAPACITY; j++) {
         if ((j < n && samples[j] == SENTINEL) || (j >= n && samples[j] != SENTINEL)) {
-            reply("ERR capture_memory %u\n", j);
-            return false;
+            static char text[40];
+            snprintf(text, sizeof(text), "ERR capture_memory %u\n", j);
+            return text;
         }
     }
     *capture_us = elapsed;
-    return true;
+    return NULL;
+}
+
+static bool acquire_iq(unsigned n, unsigned source, unsigned clock, unsigned *capture_us) {
+    const char *err = acquire_raw(n, source, clock, capture_us);
+    if (err) reply("%s", err);
+    return !err;
 }
 
 static bool spectrum_acquire(unsigned n, unsigned rate, const uint32_t **data, unsigned *elapsed) {
@@ -202,6 +207,35 @@ static bool capture_rate(unsigned n, unsigned rate, unsigned format) {
 }
 
 
+#if CONFIG_ESP_SDR_LOCAL_UI
+/* Services for an on-device board UI (CYD 2432S028R). The UI runs in the
+ * command loop's idle slot, so it never overlaps a host transaction. Only
+ * snapshot captures exist on this chip: no continuous IQ runs. */
+static unsigned rx_filter_mhz;
+const uint32_t *sdr_local_capture(unsigned n, unsigned divider) {
+    unsigned elapsed, clock = divider == 6 ? 0 : divider == 1 ? 2 : 1;
+    if (n < 256 || n > MAX_SAMPLES || acquire_raw(n, 0, clock, &elapsed)) return NULL;
+    return samples;
+}
+unsigned sdr_local_freq(void) { return frequency_mhz; }
+void sdr_local_tune(unsigned mhz) {
+    if (!rx_frequency_valid(mhz) || mhz == frequency_mhz) return;
+    frequency_mhz = mhz; tune_rx(mhz); prepare_rx(); apply_gain();
+}
+int sdr_local_gain(void) { return hardware_agc ? -1 : (int)gain_code; }
+unsigned sdr_local_gain_max(void) { return gain_max; }
+void sdr_local_set_gain(int code) {
+    if (code < 0) hardware_agc = true;
+    else { hardware_agc = false; gain_code = (unsigned)code > gain_max ? gain_max : (unsigned)code; }
+    apply_gain();
+}
+unsigned sdr_local_bandwidth(void) { return rx_filter < 0 ? 0 : rx_filter_mhz; }
+void sdr_local_set_bandwidth(unsigned mhz) {
+    if (mhz && (mhz < RX_BANDWIDTH_MIN || mhz > RX_BANDWIDTH_MAX)) return;
+    rx_filter = mhz ? rx_bandwidth_dcap(mhz) : -1; rx_filter_mhz = mhz;
+}
+#endif
+
 static void command(const char *line) {
     if (burst_version_command(line)) return;
     if (burst_gpio_command(line)) return;
@@ -216,7 +250,11 @@ static void command(const char *line) {
     else if (!strcmp(line, "CAPS")) reply("CAPS VERSION GPIO SPEC SPECN SPECCAPS SPECSTAT DCT UARTBAUD RXLIMITS SERIALLEASE TUNEEXT RX40 RX16 LPFANA GAIN HWAGC IQ8\n");
     else if (sscanf(line, "BANDWIDTH %u %c", &n, &extra)==1 &&
              (!n || (n>=RX_BANDWIDTH_MIN && n<=RX_BANDWIDTH_MAX))) {
-        rx_filter=rx_bandwidth_dcap(n); reply("OK\n");
+        rx_filter=rx_bandwidth_dcap(n);
+#if CONFIG_ESP_SDR_LOCAL_UI
+        rx_filter_mhz=n;
+#endif
+        reply("OK\n");
     }
     else if (!strcmp(line, "LPF AUTO")) { rx_filter=-1; reply("OK\n"); }
     else if (sscanf(line, "LPF %u %c", &n, &extra)==1 && n<=127) { rx_filter=n; reply("OK\n"); }
@@ -271,12 +309,29 @@ void app_main(void) {
     gain_max = (REG_READ(RX_GAIN) >> 8) & 127;
     REG_CLR_BIT(RX_GAIN, BIT(23)); /* Hardware AGC is the default. */
     fflush(stdout);
+#if CONFIG_ESP_SDR_LOCAL_UI
+    /* Claims the board's display/input pins before GPIO discovery parks the rest. */
+    board_ui_init();
+#endif
     burst_serial_init();
     char line[128];
+    /* A host holds the radio from its first command until RELEASE or five
+     * seconds of silence; the board UI stands aside meanwhile. */
+    bool host = false;
+    int64_t lease_deadline = 0;
     for (;;) {
+        if (host && esp_timer_get_time() >= lease_deadline) host = false;
         int status = burst_serial_poll_line(line, sizeof(line));
-        if (!status) { vTaskDelay(1); continue; }
+        if (!status) {
+#if CONFIG_ESP_SDR_LOCAL_UI
+            if (board_ui_step(host)) continue;
+#endif
+            vTaskDelay(1); continue;
+        }
         if (status < 0) reply("ERR command_length\n");
+        else if (!strcmp(line, "RELEASE")) { reply("OK\n"); host = false; continue; }
         else command(line);
+        host = true;
+        lease_deadline = esp_timer_get_time() + 5000000;
     }
 }

@@ -68,6 +68,9 @@ if(IDF_TARGET STREQUAL "esp32s3")
     # before Kconfig values exist, so list them for every S3 build; unused
     # code is dropped.
     list(APPEND dependencies esp_lcd esp_driver_spi esp_driver_i2c esp_driver_i2s)
+elseif(IDF_TARGET STREQUAL "esp32")
+    # CYD 2432S028R board UI, listed for every ESP32 build for the same reason.
+    list(APPEND dependencies esp_lcd esp_driver_spi esp_driver_ledc esp_driver_dac)
 endif()
 if(CONFIG_ESP_SDR_LOCAL_UI)
     list(APPEND sources "boards/common/sdr_view.c")
@@ -82,6 +85,10 @@ endif()
 if(CONFIG_ESP_SDR_TDONGLE)
     list(APPEND sources "boards/tdongle/ui.c" "boards/tdongle/lcd.c" "boards/tdongle/io.c")
     list(APPEND board_includes "boards/tdongle")
+endif()
+if(CONFIG_ESP_SDR_CYD)
+    list(APPEND sources "boards/cyd/ui.c" "boards/cyd/lcd.c" "boards/cyd/touch.c" "boards/cyd/io.c")
+    list(APPEND board_includes "boards/cyd")
 endif()
 
 idf_component_register(SRCS "${receiver}" ${sources}
@@ -98,6 +105,8 @@ if(CONFIG_ESP_SDR_CARDPUTER)
     set(version_profile "cardputer-adv")
 elseif(CONFIG_ESP_SDR_TDONGLE)
     set(version_profile "tdongle-s3")
+elseif(CONFIG_ESP_SDR_CYD)
+    set(version_profile "cyd-2432s028r")
 endif()
 add_custom_target(esp_sdr_build_version
     COMMAND "${version_python}" "${PROJECT_DIR}/tools/generate_version.py"
