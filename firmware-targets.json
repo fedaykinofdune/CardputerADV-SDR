@@ -70,6 +70,16 @@
       "launcher_image": true
     },
     {
+      "id": "cyd-2432s028r",
+      "target": "esp32",
+      "label": "ESP32-2432S028R Cheap Yellow Display (ESP32, 2.8in resistive touch, on-device spectrum, Wi-Fi survey, signal hunter)",
+      "idf_ref": "25fe69f946311abdaf9ad56591f25fedbc20ac98",
+      "allow_larger_flash": true,
+      "preview": true,
+      "sdkconfig": "sdkconfig.defaults.cyd-2432s028r",
+      "launcher_image": true
+    },
+    {
       "id": "esp32s31",
       "target": "esp32s31",
       "label": "ESP32-S31 (2 MB or larger)",

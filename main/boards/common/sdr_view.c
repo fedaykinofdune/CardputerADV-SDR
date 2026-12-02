@@ -72,8 +72,8 @@ const float *sv_measure(unsigned span, bool dc_fix) {
             for (int n = 0; n < SV_FFT_N; n++) {si += s10(p[n]); sq += s10(p[n] >> 10);}
         float mi = (float)si / SV_FFT_N, mq = (float)sq / SV_FFT_N;
         for (int n = 0; n < SV_FFT_N; n++) {
-            /* Conjugate: on the S3, RF above the LO arrives at negative
-             * frequency (the web viewer and bridge do the same). */
+            /* Conjugate: RF above the LO arrives at negative frequency
+             * (the web viewer negates Q for every chip, the bridge too). */
             re[n] = (s10(p[n]) - mi) * win[n];
             im[n] = (mq - s10(p[n] >> 10)) * win[n];
         }
